@@ -1,0 +1,31 @@
+preset = 'medium'
+
+[presets.low.scan]
+threshold = 30
+window = 5
+idle = 5
+
+[presets.low.flood]
+flood_threshold = 200
+flood_window = 1
+cooldown = 60
+
+[presets.medium.scan]
+threshold = 15
+window = 10
+idle = 5
+
+[presets.medium.flood]
+flood_threshold = 100
+flood_window = 1
+cooldown = 30
+
+[presets.high.scan]
+threshold = 8
+window = 30
+idle = 15
+
+[presets.high.flood]
+flood_threshold = 50
+flood_window = 1
+cooldown = 15

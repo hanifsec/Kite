@@ -1,0 +1,56 @@
+Sniff.py
+What: The original single-file Kite. Detection for port scans and SYN floods,  alert printing and the sniffing all live here, using the same module-level dictionaries (`recent`, `port_count`, `active`, `syn_times`, `last_foold_alert`). It works and is kept as a fallback
+Why it was split: Everyting was tangled together. Detectors printed their own alerts, the settings were hardcoded, and nothing could be tested without live sniffing. Adding a detector or new output meant editing the one file. Splitting it into modules gave each part one job.
+Problems I hit: SYN-ACK packets were counted as SYNs, which inflated the counts, fixed with a kernel filter on line 86 `(tcp[tcpflags])`. Normal traffic also inflated scans, fixed by counting per (sender, target) pair.
+
+models.py
+what: Defines a @dataclass with 5 fields function and declares a class `Alert`. Inside the `Alert` class contains all the the different parts that will make up the alert, seperated as different data types.
+why: Detectors, the engine and listeners all share this one shape so it lives on its own file. Nothing has to import a detector just to read an alert.
+
+alerts.py
+What: `console(alert)` is a listener: it takes an `alert` as a parameter and displays it on the console.
+Why: The detector code stays clean and makes it possible to add new listeners (JSON log and dashboard) without touching a single detector.
+Problems I hit: Early on, my detectors printed their own alerts. It worked but adding the JSON log or dashboard would have meant editing every detector. That's why it made sense to return an alert and moved all printing into `console`.
+
+port_scan.py
+What: Detects port scans by counting the distinct ports one IP probes on one target wtthin a 5 second window, by using `defaultdict(Counter)` keyed by the (sender, target) to keep count. It raises an alert once the count reaches threshold of 15. tick() closes a scan after 5 idle seconds and returns a `SCAN_ENDED` alert with the exact number of ports scanned.
+Why: A port scan is usually the first step of an attack, when the attacker checks which ports are open. Catching it in real time gives a warning before the attack goes far.
+Problems I hit:
+    1. Normal traffic inflated port scan counts (I would scan 15 ports but the alert would count 17 due to regular network traffic). Now Kite counts per (sender, target) pair instead. That way, scan counts are not mistaken for regular traffic
+    2. I also used `>`instead of `>=` so a scan of exactly 15 ports was not detected.
+
+syn_flood.py
+What: Detects SYN floods by counting how many SYN packets one IP sends to one target within a 1 second window using a defaultdict(deque) keyed by (sender, target) pair. When the count reaches the threshold (100), it raises a SYN_FLOOD alert.
+Why; Attackers use SYN floods to overwhelm a target with half-open connections and cause a denial of service. Detecting one early allows the user to respond before the attack escalates.
+Problems I hit:
+    1. `inspect()` needed a dummy port parameter so the engine's `handle()` can call every detectcor the same way. Without it `handle()` couldn't call it.
+    2. `tick(self, now)` has to exist even though it returns an empty list, because `hanlde()` calls it on every detector.
+    3. Once the threshold was crossed, every new SYN triggered another alert. The 30-second cooldown, stored per pair in `last_flood-alert`, so one flood gives one alert.
+Limitat
+
+engine.py
+What: Holds a `detectors` list and a `listeners` list (starting with [console]). `build_functions(cfg)` creates the port scan and SYN flood detectors from the config. `emit(alert)` sends an alert to every listener, `handle(pkt)` runs on every packet captured: it first calls tick on each detector, ignores anything that isn't a TCP SYN (SYN-ACKs included), the calls inspect on each detector and emits any alert returned.
+Why: The engine is the only place that knows about both detectcors and listeners, so neither side knows about the other. Adding any new listener would mean adding it to the list, not rewriting handle()
+Problems I hit:
+    1. An empty `detctors` list means Kite runs but detects nothing, with no error.
+    2, handle() calls tick and inspect the same way on every detector, so every detector needs both, with the same arguments (dummy `port` in the flood detector, and the empty `tick`).
+    3. `tick` runs before the packet filter so time moves orward on every packet, not just SYNs. That's how an idle scans gets closed.
+
+syn_flood.py
+What: Detects SYN floods by counting SYN packets sent to one target destination Ip from all sendersnwithin a 1 second window, using `defaultdict(deque)` keyed by the target. each deque holds `(time, sender)` pairs. When count reaches the threshold, it returns an `Alert`. If only one sender is in the window, the alert names that IP, otherwise src is 'multiple' and the detail gives the number of sources.
+Why: Attackers use SYN floods to overwhelm a target with half-open connections and to cause a denial of service. A flood is load on a target, SYNs are counted per target, regardles of how many senders they may come from. Detecting one early gives a chance to respond before the targetgoes down.
+Problems I hit:
+    1. The first version conted per pair `(sender, target)` so a flood split across several IPs stayed under the threshold. Fixed by keying on the target and storing `(time, sender)` pairs so the senders can still be counted.
+    2. `inspect()` needed a dummy port parameter so the engine's `handle()` can call every detector the same way.
+    3. `tick(self, now)` has to exist even though it returns an empty list, because `handle()` calls it on every detector.
+    4. Once the threshold was crossed, every new SYN triggered an alert. A cooldown (30 seconds on medium), stored per target in `last_flood_alert`, stops that.
+
+config.toml and config.py
+What: `config.toml` holds 3 sensitivity presets (low, medium and high), each with a `scan` and `flood` block, and a default `preset = 'medium'`. `load_config(path, preset)` in config.py reads the file with `tomllib` into a nested dictionary and returns the preset's name with its settings. A preset passed in (from `--preset`) overrides the default in the file. If an unknown preset name is given, the user will get a message listing the valid ones.
+Why: Thresholds are settings rather than logic, so they live in a file instead of the detectors. Changing sensitivity means picking or adding a preset, not editing code. The key names match the detectors' `__init__` parameters, so the engine can pass each block straight to **cfg['scan'].
+Problems I hit:
+    1. A duplicate header in `config.toml` made `tomllib` refused to load the file, so the program crashed at startup before any detector was built
+
+main.py->
+What: The entry point. `parse_args()` defines 2 flags `--preset` (low, medium or high, no default) and `--config` (default `config.toml`). `show_banner()` prints the interface. IP and the gateway. `main()` loads the config, builds the detectors into engine.detectors, starts an AsyncSniffer filters to TCP and keeps the main thread alive with a sleep loop until Ctrl+C
+Why: Flags let the user choose a preset or a config file at launch without editing anything. `--preset` has no default on purpose, so the order is flag first, then the preset in the config file. The sniffer runs in its own thread so Ctrl+C can still stop Kite

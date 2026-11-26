@@ -1,0 +1,11 @@
+COLORS = {
+    'PORT_SCAN' : '\033[93m',
+    'SYN_FLOOD' : '\033[91m',
+    'SCAN_ENDED' : '\033[92m',
+}
+RESET = '\033[0m'
+
+# A listener takes one Alert and displays it. The only place that Kite prints alerts (time is not shown).
+def console(alert):
+    color = COLORS.get(alert.kind, '')
+    print(color + '[' + alert.kind + ']' + RESET, alert.src, '->', alert.dst, '-', alert.detail)
