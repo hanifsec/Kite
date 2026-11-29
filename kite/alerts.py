@@ -2,6 +2,7 @@ COLORS = {
     'PORT_SCAN' : '\033[93m',
     'SYN_FLOOD' : '\033[91m',
     'SCAN_ENDED' : '\033[92m',
+    'DISTRIBUTED_SCAN': '\033[95m'
 }
 RESET = '\033[0m'
 

@@ -10,6 +10,11 @@ flood_threshold = 200
 flood_window = 1
 cooldown = 60
 
+[presets.low.distributed]
+threshold = 30
+window = 5
+cooldown = 60
+
 [presets.medium.scan]
 threshold = 15
 window = 10
@@ -18,6 +23,11 @@ idle = 5
 [presets.medium.flood]
 flood_threshold = 100
 flood_window = 1
+cooldown = 30
+
+[presets.medium.distributed]
+threshold = 15
+window = 10
 cooldown = 30
 
 [presets.high.scan]
@@ -29,3 +39,8 @@ idle = 15
 flood_threshold = 50
 flood_window = 1
 cooldown = 15
+
+[presets.high.distributed]
+threshold = 8
+window = 10
+cooldown = 30

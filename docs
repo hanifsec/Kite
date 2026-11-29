@@ -19,14 +19,27 @@ Problems I hit:
     1. Normal traffic inflated port scan counts (I would scan 15 ports but the alert would count 17 due to regular network traffic). Now Kite counts per (sender, target) pair instead. That way, scan counts are not mistaken for regular traffic
     2. I also used `>`instead of `>=` so a scan of exactly 15 ports was not detected.
 
-syn_flood.py
-What: Detects SYN floods by counting how many SYN packets one IP sends to one target within a 1 second window using a defaultdict(deque) keyed by (sender, target) pair. When the count reaches the threshold (100), it raises a SYN_FLOOD alert.
-Why; Attackers use SYN floods to overwhelm a target with half-open connections and cause a denial of service. Detecting one early allows the user to respond before the attack escalates.
+distributed_scan.py
+What: Detects scans split across several senders. It keeps (time, sender, port) entries per target (destination IP) in a defaultdict(deque) and counts the distinct ports hit on that target within the window. It alerts when the distinct ports reach the threshold, more than one sender is involved, and no single sender reached the threshold alone. Tick clears expired entries and cooldown records once per window.
+Why: port_scan .py counts per (sender, target) pair, so 3 senders probing 5 ports each (15 ports on one target) stayed under the threshold. Counting per target adds them up . Single-sender scans are left to port_scan.py so one scab never raises two  alerts.
 Problems I hit:
-    1. `inspect()` needed a dummy port parameter so the engine's `handle()` can call every detectcor the same way. Without it `handle()` couldn't call it.
-    2. `tick(self, now)` has to exist even though it returns an empty list, because `hanlde()` calls it on every detector.
-    3. Once the threshold was crossed, every new SYN triggered another alert. The 30-second cooldown, stored per pair in `last_flood-alert`, so one flood gives one alert.
-Limitat
+    1. A single scan plus one harmless on the same target raised a DISTRIBUTED_SCAN alertmon top of the normal scan alert. Fixed by also requiring that no single sender reached the threshold alone.
+    2. A scan just under the threshold plus one harmless unrelated SYN on a new port can still trigger this alert. Kept on purpoe since Kite can only report, so rare false positives are harmless and cost less than a missed scan.
+    3. The cooldown starts only when an alert fires. Starting it as soon as the threshold was reached would let a single-sender scan silence a real distributed scan that followed.
+    4. Old entries were only removed when a new packet arrived for the same target, so quiet target stayed in memory. tick now cleans up once per window.
+
+syn_flood.py
+What: Detects SYN floods by counting SYN packets sent to one target IP from all senders within a 1 second window, using `defaultdict(deque)` keyed by the target. each deque holds `(time, sender)` pairs. When count reaches the threshold, it returns an `Alert`. If only one sender is in the window, the alert names that IP, otherwise src is 'multiple' and the detail gives the number of sources.
+Why: Attackers use SYN floods to overwhelm a target with half-open connections and to cause a denial of service. A flood is load on a target, SYNs are counted per target, regardless of how many senders they may come from. Detecting one early gives a chance to respond before the targetgoes down.
+Problems I hit:
+    1. The first version conted per pair `(sender, target)` so a flood split across several IPs stayed under the threshold. Fixed by keying on the target and storing `(time, sender)` pairs so the senders can still be counted.
+    2. `inspect()` needed a dummy port parameter so the engine's `handle()` can call every detector the same way.
+    3. `tick(self, now)` has to exist even though it returns an empty list, because `handle()` calls it on every detector.
+    4. Once the threshold was crossed, every new SYN triggered an alert. A cooldown (30 seconds on medium), stored per target in `last_flood_alert`, stops that.
+
+try_alert.py, try_flood.py, try_distributed.py and try_flood_multi.py
+What: Small manual test scripts that feed fake packets straight into the detctors, so Kite can be checked without a real attsck. try_alert.py chekcs the scan alert, try_flood.py sends 100 SYNs from one sender, try_flood_multi.py runs four flood cases and try_distributed.py runs six distributed scan cases, including the ones that must stay quiet.
+Why: Testing on a real network can  be slowand hard to repeat. Fake packets with set timestamps give the same result every time, so each threshold boundary can be checked exactly.
 
 engine.py
 What: Holds a `detectors` list and a `listeners` list (starting with [console]). `build_functions(cfg)` creates the port scan and SYN flood detectors from the config. `emit(alert)` sends an alert to every listener, `handle(pkt)` runs on every packet captured: it first calls tick on each detector, ignores anything that isn't a TCP SYN (SYN-ACKs included), the calls inspect on each detector and emits any alert returned.
@@ -35,15 +48,6 @@ Problems I hit:
     1. An empty `detctors` list means Kite runs but detects nothing, with no error.
     2, handle() calls tick and inspect the same way on every detector, so every detector needs both, with the same arguments (dummy `port` in the flood detector, and the empty `tick`).
     3. `tick` runs before the packet filter so time moves orward on every packet, not just SYNs. That's how an idle scans gets closed.
-
-syn_flood.py
-What: Detects SYN floods by counting SYN packets sent to one target destination Ip from all sendersnwithin a 1 second window, using `defaultdict(deque)` keyed by the target. each deque holds `(time, sender)` pairs. When count reaches the threshold, it returns an `Alert`. If only one sender is in the window, the alert names that IP, otherwise src is 'multiple' and the detail gives the number of sources.
-Why: Attackers use SYN floods to overwhelm a target with half-open connections and to cause a denial of service. A flood is load on a target, SYNs are counted per target, regardles of how many senders they may come from. Detecting one early gives a chance to respond before the targetgoes down.
-Problems I hit:
-    1. The first version conted per pair `(sender, target)` so a flood split across several IPs stayed under the threshold. Fixed by keying on the target and storing `(time, sender)` pairs so the senders can still be counted.
-    2. `inspect()` needed a dummy port parameter so the engine's `handle()` can call every detector the same way.
-    3. `tick(self, now)` has to exist even though it returns an empty list, because `handle()` calls it on every detector.
-    4. Once the threshold was crossed, every new SYN triggered an alert. A cooldown (30 seconds on medium), stored per target in `last_flood_alert`, stops that.
 
 config.toml and config.py
 What: `config.toml` holds 3 sensitivity presets (low, medium and high), each with a `scan` and `flood` block, and a default `preset = 'medium'`. `load_config(path, preset)` in config.py reads the file with `tomllib` into a nested dictionary and returns the preset's name with its settings. A preset passed in (from `--preset`) overrides the default in the file. If an unknown preset name is given, the user will get a message listing the valid ones.

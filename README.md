@@ -1,22 +1,59 @@
-Sniff.py
-Everything started out in one file. Tt worked, but detecting, printing and sniffing were mixed together, so adding anything meant touching everything. Splitting it makes kite testable and extendable
+# Kite
+A lightweight network intrusion detection system. Kite watches TCP SYN packets and alerts on port scans and SYN floods. It detects and alerts only, and never blocks anything.
 
-models.py
-Every detector needed to report what it found in the same way, so I made one Alert object with 5 fields: what happened, when, the sender, the receiver and the detaills. Keeping it in its own file allows the detectors to spot intrusion attempts and create alerts, and for the listeners to display those alerts, without knowing about each other or intertwining the code.
+## What it detects
+- **Port scans:** one sender probing many different ports on one target.
+- **SYN floods:** many SYNs arriving at one target in a short time, from one sender or several.
 
-alerts.py
-Detectors only decide whether network activity is an attack. They hand back an alert and don't print anything. A seperate console listener shows it, which will make it easier to add a log file or dashboard later without touching the detector code.
+## Requirements
+- **Python 3.11 or newer.** Check with `python --version`. Kite'a settings file needs a feeature that older versions don't have.
+- **Scapy.** The library used to read network packets. The install steps below add it.
+- **Npcap** (Windows). Windows cant't capture network packets by itself, so Npcap adds that ability. Download it fromnpcap.com and install it with the default options.
+- **Administrator rights.** Capturing packets needs elevated access. Open your terminal (or VS code) with "Run as administrator" before starting Kite. Without it, Kite can't read the network traffic.
 
-port_scan.py
-KIte counts the distinct ports one IP probes on one target within a 5 second window. Once the port scan threshold is reached, it raises an alert.
+[Tested on Windows only]
 
-syn_flood.py
-All SYN packets arriving at each target are counted. If the count reaches the flood threshold within a 1 secind window, Kite raises a `SYN_FLOOD` alert, then it waits for the cooldown before alerting on that same target again. The alert shows the sender's IP if there is only one, or "multiple" with the number of sources. Everything sent to a target is counted together, a very busy legitimate server can trigger it. In such a case, use `--preset low`
-engine.py
-Every captured packet goes through each function in the engine. It checks each detector for expired scans, filters out everything excpet TCP SYNs and passes the sender, target and port to each detector. Any alert that comes back goes to every listener. Adding a new detector or a new alert display method doesn't mean touching the others.
+# Install
+(code block)
+git clone https://github.com/hanifsec/Kite.git
+cd Kite
+python -m venv .venv
+.venv\Scripts\activate
+pip install scapy
 
-config.toml and config.py
-Kite's sensitivity is set by presets in the config file. Low is quiet, high catches smaller scans and floods sooner. Choose one with `--preset` or leave it on medium. To add custom presets, copy a preset block in `config.toml`, rename it (for example `[presets.custompresetname.scan]`) and tweak the numbers. Run with `--preset custompresetname`
+## Usage
+(code block)
+python main.py - uses the preset in config.toml (medium)
+python main.py --preset high - for preset high
+python main.py --config my.toml - your own setting file
 
-main.py
-Run python main.py to start Kite. launch command: add `__main__.py` (`python -m kite`), then package with `pyproject.toml` so kite `--prset high` works after `pip install`.
+A `--preset` flag overrides the preset in the file.
+
+## Example alert
+[alert screenshot]
+
+## Presets
+[table with custom preset]
+
+## Where Kite can see
+KIte only sees traffic that reaches the network card. On a laptop, that's its own traffic. To watch a whole network, run it where a copy of that traffic arrives: on a gateway, a Raspberry Pi hostpot, or a switch mirror port. Scans are counted per sender target pair, floods per target.
+
+## Known limitations
+- Slow scans and slow floods spread over longer than the detection window.
+- Scans split across across many source IPs.
+- Only TCP SYN packets are checked.
+- A very busy legitimate server can trigger a flood alert. In such a case use '--preset low'.
+
+## How it works
+- `main.py`: reads the flags, loads the config, starts the sniffer.
+- `kite/engine.py`: sends every packet to each detector and passes alerts to the listeners.
+- `kite/detectors/port_scan.py`: counts distinct ports per sender and target.
+- `kite/detectors/syn_flood.py`: counts SYNs per target.
+- `kite/detectors/distributed_scan.py`: counts number of distinct ports across more then one sender on the target.
+- `kite/models.py`: the Alert object every detector returns.
+- `kite/alerts.py`: prints coloured alerts to the console.
+- `kite/config.py` and `config.toml`: the presets.
+- Run `python try_flood.py` or `python try_distributed.py` to check the detctors without a real attack.
+
+## LICENSE
+MIT
