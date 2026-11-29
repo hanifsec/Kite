@@ -1,3 +1,5 @@
+from datetime import datetime
+
 COLORS = {
     'PORT_SCAN' : '\033[93m',
     'SYN_FLOOD' : '\033[91m',
@@ -6,7 +8,8 @@ COLORS = {
 }
 RESET = '\033[0m'
 
-# A listener takes one Alert and displays it. The only place that Kite prints alerts (time is not shown).
+# A listener takes one Alert and displays it. The only place that Kite prints alerts.
 def console(alert):
     color = COLORS.get(alert.kind, '')
-    print(color + '[' + alert.kind + ']' + RESET, alert.src, '->', alert.dst, '-', alert.detail)
+    stamp = datetime.fromtimestamp(alert.time).strftime('%H:%M:%S')
+    print(stamp, color + '[' + alert.kind + ']' + RESET, alert.src, '->', alert.dst, '-', alert.detail)

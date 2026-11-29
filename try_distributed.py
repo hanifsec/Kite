@@ -1,4 +1,5 @@
 from kite.detectors.distributed_scan import DistributedScanDetector
+from kite.alerts import console
 
 def run(probes):
     d = DistributedScanDetector()
@@ -10,10 +11,11 @@ def run(probes):
     return alert
 
 def show(name, alert):
+    print(name, '->', end=' ')
     if alert is None:
         print(name, '-> no alert')
     else:
-        print(name, '->', alert.kind, '| src', alert.src, '|', alert.detail)
+        console(alert)
 
 # 3 senders, 5 different ports each
 show('3 senders x 5 ports', run([('a', p) for p in range(1, 6)] + [('b', p) for p in range(6, 11)] + [('c', p) for p in range(11, 16)]))

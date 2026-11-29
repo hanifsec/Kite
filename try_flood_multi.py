@@ -1,5 +1,5 @@
 from kite.detectors.syn_flood import SynFloodDetector
-
+from kite.alerts import console
 def run(senders):
     #fresh detctor each test, so cooldown and counts don't carry over
     d = SynFloodDetector()
@@ -11,11 +11,11 @@ def run(senders):
     return alert
 
 def show(name, alert):
+    print(name, '->', end=' ')
     if alert is None:
         print(name, '-> no alert')
     else:
-        print(name, '->', alert.kind, '| src:', alert.src, '|', alert.detail)
-
+        console(alert)
 # 1. one sender, 100 SYNs: alert and name 'a'
 show('single sender, 100', run(['a'] * 100))
 
