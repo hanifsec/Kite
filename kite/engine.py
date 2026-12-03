@@ -1,6 +1,7 @@
 from scapy.all import IP, TCP
 from kite.detectors.port_scan import PortScanDetector
 from kite.detectors.syn_flood import SynFloodDetector
+from kite.detectors.distributed_scan import DistributedScanDetector
 from kite.alerts import console
 
 # Starts empty and main.py fills it. If it stays empty, Kite runs but detects nothing
@@ -13,6 +14,7 @@ def build_detectors(cfg):
     return [
         PortScanDetector(**cfg['scan']),
         SynFloodDetector(**cfg['flood']),
+        DistributedScanDetector(**cfg['distributed']),
     ]
 
 # Takes one alert and hands it to the listeners 
