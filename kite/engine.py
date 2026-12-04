@@ -11,9 +11,11 @@ listeners = [console]
 
 # Config key names must match the detectors' __init__ parameters, because **cfg[...] passes them staright in
 def build_detectors(cfg):
+    global flood 
+    flood = SynFloodDetector(**cfg['flood'])
     return [
         PortScanDetector(**cfg['scan']),
-        SynFloodDetector(**cfg['flood']),
+        flood,
         DistributedScanDetector(**cfg['distributed']),
     ]
 
@@ -31,16 +33,23 @@ def handle(pkt):
             emit(alert)
     if IP not in pkt or TCP not in pkt:
         return
-    flags = pkt[TCP].flags
-    # Keeps only SYNs. Packets with ACK (including SYN-ACKs) are ignored
-    if not (flags & 0x02) or (flags & 0x10):
-        return
-
+    
+    flags = int(pkt[TCP].flags)
     src = pkt[IP].src
     dst = pkt[IP].dst
-    port = pkt[TCP].dport
+    sport = pkt[TCP].sport
+    dport = pkt[TCP].dport
+
+    # true only for a SYN without an ACK (a new connection attempt)
+    is_syn = bool(flags & 0x02) and not (flags & 0x10)
 
     for d in detectors:
-        alert = d.inspect(now, src, dst, port)
+        if isinstance(d, SynFloodDetector):
+            # flood detector gets every packet
+            alert = d.process(now, src, sport, dst, dport, flags)
+        elif is_syn:
+            alert = d.inspect(now, src, dst, dport)
+        else:
+            continue 
         if alert is not None:
             emit(alert)

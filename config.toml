@@ -6,8 +6,9 @@ window = 5
 idle = 5
 
 [presets.low.flood]
-flood_threshold = 200
-flood_window = 1
+threshold = 200
+total_threshold = 600
+timeout = 10
 cooldown = 60
 
 [presets.low.distributed]
@@ -21,8 +22,9 @@ window = 10
 idle = 5
 
 [presets.medium.flood]
-flood_threshold = 100
-flood_window = 1
+threshold = 100
+total_threshold = 300
+timeout = 20
 cooldown = 30
 
 [presets.medium.distributed]
@@ -36,8 +38,9 @@ window = 30
 idle = 15
 
 [presets.high.flood]
-flood_threshold = 50
-flood_window = 1
+threshold = 50
+total_threshold = 150
+timeout = 30
 cooldown = 15
 
 [presets.high.distributed]
