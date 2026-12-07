@@ -1,11 +1,12 @@
-from kite.detectors.syn_flood import SynFloodDetector
+from kite.detectors.syn_flood import SynFloodDetector, SYN
 from kite.alerts import console
+
 def run(senders):
     #fresh detctor each test, so cooldown and counts don't carry over
-    d = SynFloodDetector()
+    d = SynFloodDetector(threshold=100, total_threshold=300, timeout=30, cooldown=30)
     alert = None
     for i, src in enumerate(senders):
-        result = d.inspect(100 + 1 * 0.001, src, 'target', 80)
+        result = d.process(100 + 1 * 0.001, src, 1000 + i, 'target', 80, SYN)
         if result:
             alert = result
     return alert

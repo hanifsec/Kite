@@ -55,5 +55,10 @@ KIte only sees traffic that reaches the network card. On a laptop, that's its ow
 - `kite/config.py` and `config.toml`: the presets.
 - Run `python try_flood.py` or `python try_distributed.py` to check the detctors without a real attack.
 
+Limits: ACKs are matched by connection, only with no sequence number check, so forged ACKs can clear pending entries. (syn_flood.py)
+
+## Limitations
+1. One scan raised two alerts. A sender scanning 20 ports triggers `port_scan.py`. One harmless SYN from a second sender to the same target then pushed the combined count over the threshold with two senders invloved, so `DISTRIBUTED_SCAN` fired as well. Fized by requiring that no single sender reached the threshold alone. A scan one sender caused by itself is reported by `port_scan.py`, so only a split scan raises `DISTRIBUTED_SCAN`.
+
 ## LICENSE
 MIT
