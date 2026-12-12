@@ -30,6 +30,12 @@ Detectors never read the system clock. They use the packet's own timestamp, pass
 
 **Why:** Flags let the user choose a preset or a config file at launch without editing anything. `--preset` has no default on purpose, so the order is flag first, then the preset in the config file. The sniffer runs in its own thread so Ctrl+C can still stop Kite.
 
+**Per-detector presets:** `--scan`, `--flood`, `--distributed` and `--slow` each take a preset name and apply it to that detector only. `main()` collects them into a dictionary and passes it to `load_config()`. A detector without a flag follows `--preset`.
+
+**Why:** A busy server might want a low flood preset but a high scan preset. The presets were already split into one block per detector, so this needed no new file format.
+
+**Interface name:** `show_banner()` asks Scapy which interface reaches the internet. On Windows Scapy returns the raw name (`\Device\NPF_{...}`), so `friendly_name()` looks the adapter up and shows its readable name instead, for example `Wi-Fi`. If the lookup fails it falls back to the raw name. Only the printed text changes. Capture is not affected.
+
 ### `engine.py`
 
 **What:** `handle(pkt)` runs once per TCP packet. It ticks every detector, skips anything that is not IP and TCP, and works out whether the packet is a new SYN (SYN set, ACK not set). The flood detector gets every packet through `process()`. The scan detectors only get new SYNs, through `inspect()`. `build_detectors(cfg)` creates the detectors from a preset, and `emit()` passes each alert to every listener.
@@ -50,6 +56,8 @@ Detectors never read the system clock. They use the packet's own timestamp, pass
 **Problems I hit:**
 
 1. A duplicate header in `config.toml` made `tomllib` refuse to load the file, so the program crashed at startup before any detector was built.
+
+**Per-detector presets:** `load_config(path, preset, overrides)` also takes a dictionary of per-detector preset names. For each of the four detectors it reads the block from the override preset if one was given, and from the main preset otherwise. The returned name lists the overrides, for example `medium (flood: high, slow: low)`. If a chosen preset is missing a detector's block, Kite exits with a message naming the preset and the block. This also catches custom presets written before the slow scan existed.
 
 **Keys** (per preset):
 
@@ -72,6 +80,17 @@ Detectors never read the system clock. They use the packet's own timestamp, pass
 - `timeout`: seconds an unanswered SYN is kept. Longer values catch slower floods.
 - `cooldown`: seconds before the same target can alert again.
 - `max_entries` (optional, default 20000): most unanswered SYNs stored at once. When it is full, the oldest unanswered SYN is forgotten to make room, and a "state table full" alert fires.
+
+`[slow]`
+
+- `threshold`: distinct ports one sender must probe on one target, inside the window, to trigger an alert.
+- `window`: seconds in which those ports are counted (3600 is one hour).
+- `idle`: seconds without a new probe before the scan is closed and a `SLOW_SCAN_ENDED` summary is sent. It must be longer than the gap between a scanner's probes. Nmap's slowest mode, `-T0`, waits 300 seconds.
+- `max_rate` (optional, default 0.2): most SYNs per second from one sender before the traffic counts as a fast scan and is left to `port_scan.py`.
+- `min_ratio` (optional, default 0.5): distinct ports divided by total SYNs must reach this. Normal traffic keeps reconnecting to the same ports and stays below it.
+- `max_pairs` (optional, default 5000): most sender and target pairs tracked at once. The oldest pair is dropped when it is full.
+- `max_events` (optional, default 2000): most SYNs remembered per pair.
+- `clean_every` (optional, default 60): seconds between memory cleanups.
 
 ### `models.py`
 
@@ -113,6 +132,20 @@ Detectors never read the system clock. They use the packet's own timestamp, pass
 3. The cooldown starts only when an alert fires. Starting it as soon as the threshold was reached would let a single-sender scan silence a real distributed scan that followed.
 4. Old entries were only removed when a new packet arrived for the same target, so a quiet target stayed in memory. `tick()` now cleans up once per window.
 
+### `slow_scan.py`
+
+**What:** Detects scans that are spread over a long time. For each (sender, target) pair it keeps the last `window` seconds of (time, port) hits in a `deque`, plus a `Counter` of ports. The pairs sit in an `OrderedDict` so the oldest pair can be dropped when `max_pairs` is reached. It sends a `SLOW_SCAN` alert when the distinct ports reach `threshold`, but only if three checks pass: SYNs arrive slower than `max_rate` per second, distinct ports are at least `min_ratio` of all SYNs, and the pair has not already alerted. After an alert the pair goes into an `active` dictionary that only records the last probe time and the ports. `tick()` closes a scan after `idle` seconds without a probe, returns a `SLOW_SCAN_ENDED` alert with the total ports and the duration, and clears that pair's history.
+
+**Why:** `port_scan.py` counts ports over a few seconds. Nmap's slow modes never reach that count: `-T1` sends a probe every 15 seconds and `-T0` every 5 minutes, so each probe looks harmless on its own. Counting over a long window catches them. The presets come from those two modes. Medium and high catch both, and low catches `-T1` but not `-T0`, in exchange for fewer false alarms.
+
+**Problems I hit:**
+
+1. A normal PC talking to a server can touch several different ports in an hour. Normal clients keep reconnecting to the same ports, while a scanner touches each port about once, so `min_ratio` ignores traffic that is mostly repeats. This was only tested on simulated traffic, not on real traffic.
+2. A fast scan would raise both `PORT_SCAN` and `SLOW_SCAN`. `max_rate` leaves fast traffic to `port_scan.py`.
+3. The first version repeated the alert every cooldown for as long as the scan lasted, so a simulated `-T0` scan gave 7 alerts. It now sends one alert and one end summary, like `port_scan.py`. The setting `cooldown` became `idle` for that reason.
+4. After the summary, a late probe would have re-alerted straight away from the old history. The pair's history is now cleared when the scan ends.
+5. A long window keeps data for much longer, so many forged senders could grow memory. `max_pairs` and `max_events` cap it. Memory has not been measured yet.
+
 ### `syn_flood.py`
 
 **What:** Detects SYN floods by tracking handshakes that never finish. Each SYN is stored in an `OrderedDict` keyed by `(src, sport, dst, dport)` with the time it was seen. A final ACK, an RST in either direction, or the timeout removes it. Two counters track unanswered SYNs per target port and per target. When one reaches `threshold` or `total_threshold`, it returns an `Alert`. If only one sender has unanswered SYNs, the alert names that IP, otherwise src is "multiple" and the detail gives the number of sources.
@@ -133,6 +166,12 @@ Detectors never read the system clock. They use the packet's own timestamp, pass
 **What:** Small manual test scripts that feed fake packets straight into the detectors, so Kite can be checked without a real attack. `try_alert.py` checks the scan alert, `try_flood.py` sends 120 unanswered SYNs from 3 senders (one alert) and then 120 answered SYNs (no alert), `try_flood_multi.py` runs four flood cases and `try_distributed.py` runs six distributed scan cases, including the ones that must stay quiet.
 
 **Why:** Testing on a real network can be slow and hard to repeat. Fake packets with set timestamps give the same result every time, so each threshold boundary can be checked exactly.
+
+### `try_slow_scan.py`
+
+**What:** Feeds `SlowScanDetector` simulated timestamps for four cases: a probe every 15 seconds (like Nmap `-T1`), a probe every 300 seconds (like `-T0`), normal traffic that keeps reconnecting to port 443 plus a few other services, and a fast scan of 1000 ports. The two slow scans each give one `SLOW_SCAN` and one `SLOW_SCAN_ENDED`. The other two give nothing.
+
+**Why:** A scan that lasts an hour cannot be tested in real time. Simulated timestamps make that hour take milliseconds and give the same result every time. The detector has not been checked against real Nmap, which would not install on the Windows test machine.
 
 ## Legacy
 

@@ -16,6 +16,11 @@ threshold = 30
 window = 5
 cooldown = 60
 
+[presets.low.slow]
+window = 1800
+threshold = 40
+idle = 1800
+
 [presets.medium.scan]
 threshold = 15
 window = 10
@@ -32,6 +37,11 @@ threshold = 15
 window = 10
 cooldown = 30
 
+[presets.medium.slow]
+window = 3600
+threshold = 10
+idle = 900
+
 [presets.high.scan]
 threshold = 8
 window = 30
@@ -47,3 +57,8 @@ cooldown = 15
 threshold = 8
 window = 10
 cooldown = 30
+
+[presets.high.slow]
+window = 3600
+threshold = 8
+idle = 600
