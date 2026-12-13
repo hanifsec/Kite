@@ -1,6 +1,6 @@
 # Kite
 
-A lightweight network intrusion detection system. Kite watches TCP traffic and alerts on port scans, scans split across several senders, and SYN floods. It detects and alerts only, and never blocks anything.
+A network intrusion detection system. Kite watches TCP traffic and alerts on port scans, slow scans, scans split across several senders, and SYN floods. It detects and alerts only, and never blocks anything.
 
 For how each part works and why it was built that way, see [docs/technical.md](docs/technical.md).
 
@@ -74,7 +74,7 @@ Slow scan alerts use a long window, so they have their own settings:
 
 The slow scan detector sends one `SLOW_SCAN` alert when a scan crosses the threshold. When that sender has been quiet for the time in the last column, it sends one `SLOW_SCAN_ENDED` summary with the total ports and how long the scan lasted.
 
-To make your own preset, copy one in `config.toml`, give it a new name (for example `[presets.mine.scan]`) and set its values. Each preset needs three blocks: `scan`, `flood` and `distributed`. Then run `python main.py --preset mine`.
+To make your own preset, copy one in `config.toml`, give it a new name (for example `[presets.mine.scan]`) and set its values. Each preset needs four blocks: `scan`, `flood` and `distributed` and `slow`. Then run `python main.py --preset mine`.
 
 ## Where Kite can see
 

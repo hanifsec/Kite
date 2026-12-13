@@ -2,14 +2,14 @@
 
 ## Overview
 
-Kite is a passive network IDS. It watches TCP traffic, detects scans and floods, and reports them as alerts. It never blocks or changes traffic.
+Kite is a network IDS. It watches TCP traffic, detects scans and floods, and reports them as alerts. It never blocks or changes traffic.
 
 ### How a packet moves through Kite
 
-1. `main.py` loads the chosen preset, builds the detectors into `engine.detectors`, and starts an `AsyncSniffer` filtered to TCP. Every captured packet is handed to `engine.handle()`.
+1. `main.py` loads the chosen preset, builds the detectors into `engine.detectors`, and starts an `AsyncSniffer` filtered to TCP. Every captured packet is handed to  `engine.handle()`.
 2. `handle()` first calls `tick()` on every detector. This moves time forward and lets detectors close idle scans and expire old state, even when the packet is irrelevant.
 3. Anything that is not IP and TCP is dropped. For the rest, `handle()` extracts the sender, target, ports and flags, and works out whether the packet is a new SYN.
-4. The flood detector receives every TCP packet through `process()`, because it needs ACKs and RSTs to see handshakes resolve. The scan and distributed scan detectors receive new SYNs only, through `inspect()`.
+4. The flood detector receives every TCP packet through `process()`, because it needs ACKs and RSTs to see handshakes resolve. The scan, distributed scan and slow scan detectors receive new SYNs only, through `inspect()`.
 5. A detector returns an `Alert` (kind, time, src, dst, detail) or `None`. `handle()` passes each alert to `emit()`, which sends it to every listener. The only listener today is the coloured printer in `alerts.py`.
 
 ### Detector contract
@@ -26,7 +26,7 @@ Detectors never read the system clock. They use the packet's own timestamp, pass
 
 ### `main.py`
 
-**What:** The entry point. `parse_args()` defines 2 flags, `--preset` (low, medium or high, no default) and `--config` (default `config.toml`). `show_banner()` prints the interface, IP and gateway. `main()` loads the config, builds the detectors into `engine.detectors`, starts an `AsyncSniffer` that filters to TCP, and keeps the main thread alive with a sleep loop until Ctrl+C.
+**What:** The entry point. `parse_args()` defines 6 flags: `--preset`, `--config` and one per detector (`--scan`, `--flood`, `--distributed`, `--slow`). The four detector names come from `KINDS` in `config.py`. `show_banner()` prints the interface, IP and gateway. `main()` loads the config, builds the detectors into `engine.detectors`, starts an `AsyncSniffer` that filters to TCP, and keeps the main thread alive with a sleep loop until Ctrl+C.
 
 **Why:** Flags let the user choose a preset or a config file at launch without editing anything. `--preset` has no default on purpose, so the order is flag first, then the preset in the config file. The sniffer runs in its own thread so Ctrl+C can still stop Kite.
 
@@ -49,7 +49,7 @@ Detectors never read the system clock. They use the packet's own timestamp, pass
 
 ### `config.toml` and `config.py`
 
-**What:** `config.toml` holds 3 sensitivity presets (low, medium and high), each with a `scan`, `flood` and `distributed` block, and a default `preset = 'medium'`. `load_config(path, preset)` in `config.py` reads the file with `tomllib` into a nested dictionary and returns the preset's name with its settings. A preset passed in (from `--preset`) overrides the default in the file. If an unknown preset name is given, the user will get a message listing the valid ones.
+**What:** `config.toml` holds 3 sensitivity presets (low, medium and high), each with a `scan`, `flood`,`distributed` and `slow` block, and a default `preset = 'medium'`. `load_config(path, preset, overrids)` in `config.py` reads the file with `tomllib` into a nested dictionary and returns the preset's name with its settings. A preset passed in (from `--preset`) overrides the default in the file. If an unknown preset name is given, the user will get a message listing the valid ones.
 
 **Why:** Thresholds are settings rather than logic, so they live in a file instead of the detectors. Changing sensitivity means picking or adding a preset, not editing code. The key names match the detectors' `__init__` parameters, so the engine can pass each block straight to `**cfg['scan']`.
 
