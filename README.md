@@ -145,18 +145,12 @@ Scans are counted per sender and target pair, floods per target port and per tar
 ## Known limitations
 
 - **Slow floods:** a flood slower than about `threshold ÷ timeout` unanswered SYNs per second expires before it adds up.
-- **Near-threshold scans:** a scan just under the threshold plus one harmless SYN on a new port can raise `DISTRIBUTED_SCAN`.
-- **Distributed scans next to a single scan:** if one sender has already crossed the scan threshold, a split scan on the same target is reported only as that sender's scan.
 - **Busy servers:** a server that drops many connections, for example when overloaded, leaves SYNs unanswered and can trigger a flood alert. In such case use `--preset low`.
 - **Forged replies:** ACKs and RSTs are matched by connection only, with no sequence number check, so forged ones can clear pending SYNs. A flood aimed at closed ports gets RSTs back and is not counted.
 - **Only SYN floods:** UDP, ICMP and ACK floods are not detected.
 - **IPv4 only:** IPv6 traffic is ignored.
-- **Windows only:** other systems have not been tested.
-- **Slow scans below the threshold:** a scan that probes fewer ports than the threshold inside the window is not caught. On the high preset that means fewer than 8 ports an hour. Any detector with limited memory has this limit.
 - **Slow scans split up:** a slow scan that uses one port per target, or many sender addresses, is not caught by the slow scan detector.
-- **Slow scan false alarms:** the slow scan checks (ignoring mostly repeated ports, and leaving fast probing to `PORT_SCAN`) were only tested on simulated traffic. A monitoring tool or vulnerability scanner on your own network can look like a slow scan.
 - **Scans without SYNs:** the scan detectors only read new connection attempts (SYNs), so scans that use other packets, such as FIN, NULL or Xmas scans, are not seen.
-- **Scan pauses:** if a slow scan pauses for longer than its quiet time, Kite reports it as two scans.
 
 ## How it works
 
