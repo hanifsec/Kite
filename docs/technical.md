@@ -221,7 +221,7 @@ The test scripts are in the `tests/` folder and need the package installed first
 | `python tests/try_flood.py` | SYN flood: 120 unanswered SYNs from 3 senders give one alert, 120 answered SYNs give none |
 | `python tests/try_flood_multi.py` | Four flood cases |
 | `python tests/try_distributed.py` | Six distributed scan cases, including the ones that must stay quiet |
-| `python tests/try_slow_scan.py` | Slow scan: probes every 15 s and every 300 s alert, normal and fast traffic do not |
+| `python tests/try_slow_scan.py` | A simulated slow scan (one port every 15s) gives one `SLOW_SCAN` and one `SLOW_SCAN_ENDED` |
 | `python tests/try_agent.py` | The agent with fake clients: a summary, a final summary, and turning itself off after 3 failures |
 
 Simulated timestamps make a scan that lasts an hour run in milliseconds. The slow scan detector has not been checked against real Nmap, which would not install on the Windows test machine. The connection to a real provider is checked with `kite --config my.toml --agent-test`, which was run live with Google Gemini.

@@ -172,7 +172,7 @@ Scans are counted per sender and target pair, floods per target port and per tar
 - `kite/__main__.py`: lets `python -m kite` start Kite.
 - `kite/config.py` and `kite/config.toml`: the presets.
 - Run `python tests/try_flood.py` or `python tests/try_distributed.py` to check the detectors without a real attack.
-- Run `python tests/try_slow_scan.py` to check the slow scan detector with simulated slow, normal and fast traffic.
+- Run `python tests/try_slow_scan.py` to see the slow scan detector catch simulated slow scan.
 
 ## Yet to build
 
