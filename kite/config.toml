@@ -63,7 +63,7 @@ window = 3600
 threshold = 8
 idle = 600
 
-[agent]
-provider = 'google'
-model = 'gemini-3.8-flash'
-interval = 300
+# [agent]
+# provider = 'google'
+# model = 'gemini-3.8-flash'
+# interval = 300

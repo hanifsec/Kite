@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "kite-ids"
+version = "1.0.0"
+description = "Network intrusion detection system that detects and alerts"
+requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
+dependencies = ["scapy"]
+
+[project.scripts]
+kite = "kite.cli:main"
+
+[tool.setuptools]
+packages = ["kite", "kite.detectors"]
+
+[tool.setuptools.package-data]
+kite = ["config.toml"]
