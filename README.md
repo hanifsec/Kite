@@ -97,7 +97,7 @@ Scans are counted per sender and target pair, floods per target port and per tar
 - **Slow scans below the threshold:** a scan that probes fewer ports than the threshold inside the window is not caught. On the high preset that means fewer than 8 ports an hour. Any detector with limited memory has this limit.
 - **Slow scans split up:** a slow scan that uses one port per target, or many sender addresses, is not caught by the slow scan detector.
 - **Slow scan false alarms:** the slow scan checks (ignoring mostly repeated ports, and leaving fast probing to `PORT_SCAN`) were only tested on simulated traffic. A monitoring tool or vulnerability scanner on your own network can look like a slow scan.
-- **Scans without SYNs:** Kite only reads new connection attempts (SYNs), so scans that use other packets, such as FIN, NULL or Xmas scans, are not seen.
+- **Scans without SYNs:** the scan detectors only read new connection attempts (SYNs), so scans that use other packets, such as FIN, NULL or Xmas scans, are not seen.
 - **Scan pauses:** if a slow scan pauses for longer than its quiet time, Kite reports it as two scans.
 
 ## How it works

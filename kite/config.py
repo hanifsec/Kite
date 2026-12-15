@@ -24,3 +24,8 @@ def load_config(path='config.toml', preset=None, overrides=None):
     if changed:
         name = name + ' (' + ', '.join(changed) + ')'
     return name, cfg
+
+def load_agent_settings(path='config.toml'):
+    # Returns the optional [agent] block, or an empty dictionary if the file has none
+    with open(path, 'rb') as f:
+        return tomllib.load(f).get('agent', {})

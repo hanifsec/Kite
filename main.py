@@ -2,7 +2,8 @@ import argparse
 import time
 from kite import engine
 from scapy.all import conf, AsyncSniffer
-from kite.config import load_config, KINDS
+from kite.config import load_config, load_agent_settings, KINDS
+from kite.agent import create_agent, test_connection
 
 def parse_args():
     p = argparse.ArgumentParser(description='Kite: lightweight network IDS')
@@ -15,6 +16,10 @@ def parse_args():
     # One flag per detector; each sets the preset for that detector only
     for kind in KINDS:
         p.add_argument('--' + kind, help='preset for the ' + kind + ' detector only')
+
+    # The agent is off unless asked for; its provider and model come from the [agent] block in config.toml
+    p.add_argument('--agent', action='store_true', help='turn on the AI agent')
+    p.add_argument('--agent-test', action='store_true', help='check the agent connection and exit')
     return p.parse_args()
     
 def friendly_name(iface):
@@ -38,6 +43,11 @@ def show_banner():
 def main():
     show_banner()
     args = parse_args()
+
+    # Tests the agent connection and exits before any capture starts
+    if args.agent_test:
+        raise SystemExit(0 if test_connection(load_agent_settings(args.config)) else 1)
+
     overrides = {kind: getattr(args, kind) for kind in KINDS}
     name, cfg = load_config(args.config, args.preset, overrides)
 
@@ -45,6 +55,12 @@ def main():
     engine.detectors = engine.build_detectors(cfg) 
 
     print(f'Preset : {name}')
+
+    # The agent is a listener, so the engine hands it every alert like the console
+    agent = create_agent(name, load_agent_settings(args.config)) if args.agent else None
+    if agent:
+        engine.listeners.append(agent)
+
     print('Kite running. Ctrl+C to stop.')
 
     # filter='tcp' discards other traffic early; store=False stops packts from piling up in memory
@@ -57,6 +73,8 @@ def main():
             time.sleep(1)
     except KeyboardInterrupt:
         sniffer.stop()
+        if agent:
+            agent.stop()
         print('Kite stopped.')
 
 if __name__ == '__main__':
