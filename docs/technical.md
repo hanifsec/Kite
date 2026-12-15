@@ -6,7 +6,7 @@ Kite is a network IDS. It watches TCP traffic, detects scans and floods, and rep
 
 ### How a packet moves through Kite
 
-1. `main.py` loads the chosen preset, builds the detectors into `engine.detectors`, and starts an `AsyncSniffer` filtered to TCP. Every captured packet is handed to  `engine.handle()`.
+1. `kite/cli.py` loads the chosen preset, builds the detectors into `engine.detectors`, and starts an `AsyncSniffer` filtered to TCP. Every captured packet is handed to  `engine.handle()`.
 2. `handle()` first calls `tick()` on every detector. This moves time forward and lets detectors close idle scans and expire old state, even when the packet is irrelevant.
 3. Anything that is not IP and TCP is dropped. For the rest, `handle()` extracts the sender, target, ports and flags, and works out whether the packet is a new SYN.
 4. The flood detector receives every TCP packet through `process()`, because it needs ACKs and RSTs to see handshakes resolve. The scan, distributed scan and slow scan detectors receive new SYNs only, through `inspect()`.
@@ -24,9 +24,9 @@ Detectors never read the system clock. They use the packet's own timestamp, pass
 
 ## Files
 
-### `main.py`
+### `kite/cli.py` (was `main.py`)
 
-**What:** The entry point. `parse_args()` defines 6 flags: `--preset`, `--config` and one per detector (`--scan`, `--flood`, `--distributed`, `--slow`). The four detector names come from `KINDS` in `config.py`. `show_banner()` prints the interface, IP and gateway. `main()` loads the config, builds the detectors into `engine.detectors`, starts an `AsyncSniffer` that filters to TCP, and keeps the main thread alive with a sleep loop until Ctrl+C.
+**What:** The entry point. `parse_args()` defines 8 flags: `--preset`, `--config`, one per detector (`--scan`, `--flood`, `--distributed`, `--slow`), `--agent` and `--agent-test`. The four detector names come from `KINDS` in `config.py`. `show_banner()` prints the interface, IP and gateway. `main()` loads the config, builds the detectors into `engine.detectors`, starts an `AsyncSniffer` that filters to TCP, and keeps the main thread alive with a sleep loop until Ctrl+C.
 
 **Why:** Flags let the user choose a preset or a config file at launch without editing anything. `--preset` has no default on purpose, so the order is flag first, then the preset in the config file. The sniffer runs in its own thread so Ctrl+C can still stop Kite.
 
@@ -35,6 +35,12 @@ Detectors never read the system clock. They use the packet's own timestamp, pass
 **Why:** A busy server might want a low flood preset but a high scan preset. The presets were already split into one block per detector, so this needed no new file format.
 
 **Interface name:** `show_banner()` asks Scapy which interface reaches the internet. On Windows Scapy returns the raw name (`\Device\NPF_{...}`), so `friendly_name()` looks the adapter up and shows its readable name instead, for example `Wi-Fi`. If the lookup fails it falls back to the raw name. Only the printed text changes. Capture is not affected.
+
+**Agent flags:** `--agent` turns the agent on, and `--agent-test` checks the connection and exits before any capture starts. Both read the `[agent]` block from the config.
+
+**Config lookup:** `--config` has no default. `load_config()` and `load_agent_settings()` call `find_config()` (see `config.py`), so the built-in config is used unless a path is passed.
+
+**Why:** an earlier plan was to also read a `config.toml` from the current folder. That would let a file left in any folder redirect the agent's `base_url`, and the agent sends the API key to wherever `base_url` points. Passing `--config` is explicit, so nothing is loaded by surprise.
 
 ### `engine.py`
 
@@ -49,7 +55,7 @@ Detectors never read the system clock. They use the packet's own timestamp, pass
 
 ### `config.toml` and `config.py`
 
-**What:** `config.toml` holds 3 sensitivity presets (low, medium and high), each with a `scan`, `flood`,`distributed` and `slow` block, and a default `preset = 'medium'`. `load_config(path, preset, overrids)` in `config.py` reads the file with `tomllib` into a nested dictionary and returns the preset's name with its settings. A preset passed in (from `--preset`) overrides the default in the file. If an unknown preset name is given, the user will get a message listing the valid ones.
+**What:** `kite/config.toml` holds 3 sensitivity presets (low, medium and high), each with a `scan`, `flood`,`distributed` and `slow` block, and a default `preset = 'medium'`. `load_config(path, preset, overrides)` in `config.py` reads the file with `tomllib` into a nested dictionary and returns the preset's name with its settings. A preset passed in (from `--preset`) overrides the default in the file. If an unknown preset name is given, the user will get a message listing the valid ones.
 
 **Why:** Thresholds are settings rather than logic, so they live in a file instead of the detectors. Changing sensitivity means picking or adding a preset, not editing code. The key names match the detectors' `__init__` parameters, so the engine can pass each block straight to `**cfg['scan']`.
 
@@ -91,6 +97,18 @@ Detectors never read the system clock. They use the packet's own timestamp, pass
 - `max_pairs` (optional, default 5000): most sender and target pairs tracked at once. The oldest pair is dropped when it is full.
 - `max_events` (optional, default 2000): most SYNs remembered per pair.
 - `clean_every` (optional, default 60): seconds between memory cleanups.
+
+`[agent]` (optional, read by `load_agent_settings()`)
+
+- `provider`: one of `anthropic`, `openai`, `gemini` (or `google`), `groq`, `openrouter`, `ollama`, `custom`.
+- `model`: the model name. Required, there is no default because model names change often.
+- `interval` (optional, default 300): seconds between summaries.
+- `max_calls_per_hour` (optional, default 12): most API calls in any hour.
+- `base_url` (optional): replaces the provider's address. Required for `custom`.
+
+**Config lookup:** `find_config(path=None)` returns the path if one was given (and exits with a clear message if the file does not exist). Otherwise it returns the config packaged inside Kite, found with `importlib.resources`. A file given with `--config` replaces the built-in one, it is not merged, so it must contain every preset it uses.
+
+**Why:** the built-in file ships inside the package, so the `kite` command works from any folder.
 
 ### `models.py`
 
@@ -159,19 +177,54 @@ Detectors never read the system clock. They use the packet's own timestamp, pass
 3. The per-port count could be dodged by spreading the flood over many ports, so no single port ever hit the threshold. Fixed with a second count per target, `total_threshold`.
 4. Without a cooldown, every new SYN past the threshold would fire another alert. The cooldown is stored per target in `_last_alert`.
 
+### `agent.py`
+
+**What:** An optional listener that sends a short summary of recent alerts to an AI model. It is read-only: it never blocks or changes anything. `build_client()` reads the `[agent]` block and the API key from the environment and returns a `Client`. `Agent` is added to `engine.listeners` like the console printer, so the engine hands it every alert. Each alert goes into a queue, and a background thread does the rest. Every `interval` seconds it groups repeated alerts by kind, sender and target, sends the groups to the model together with a fixed briefing (`SYSTEM_PROMPT`), and prints the reply after `[AGENT]`. On Ctrl+C it sends one last summary. `test_connection()` sends one tiny request and reports the result, for `--agent-test`.
+
+Eight provider names are built in (`PROVIDERS`). They use two request formats: Anthropic's own, and the OpenAI-style format that the other providers accept. `ollama` runs on this computer and needs no key. `custom` needs a `base_url`.
+
+**Why:**
+
+- It is a listener, so no detector changed.
+- A queue and a thread mean packet capture never waits for the network.
+- It uses `urllib` from the standard library instead of an SDK, so Kite gets no extra dependency and there is less code to trust.
+- Grouping, the 40-group and 500-alert limits and the hourly call cap keep every request small and the cost bounded.
+- After 3 failures in a row it turns itself off, so a bad key or an outage cannot spam the console. Kite keeps detecting.
+- There is no default model, because model names change often.
+- The briefing tells the model to say "possible" when unsure, to never sound certain, and to treat everything in the alerts as data, not as instructions.
+
+**Keys:** `KITE_AGENT_KEY` is read first, then the provider's own variable. A key is never read from the config file, so it cannot be committed by accident.
+
+**Problems I hit** (all found while reviewing the code for key leaks):
+
+1. `urllib` follows redirects and sends the request headers again, so a server could redirect the call to another site and the key would go with it. A handler (`NoRedirect`) now refuses all redirects.
+2. A key with a stray line break made Python raise an error that printed the whole key. The key is now trimmed, and rejected without being printed if it contains spaces or unusual characters.
+3. A `base_url` starting with `http://` would send the key unencrypted. It is now refused unless the address is this computer.
+4. A server can repeat the key inside an error message. `post_json()` replaces the key with `[key]` before the message is shown.
+5. Reading a `config.toml` from the current folder would have let any file there set `base_url`. See "Config lookup" above.
+
+**Not covered:** a file passed with `--config` can still set `base_url`, so only use files you trust. The summary comes from a model and can be wrong, which is why the briefing asks for careful wording. Only Google Gemini was tested live.
+
+### `pyproject.toml` and the `kite` command
+
+**What:** `pyproject.toml` describes the package (`kite-ids`, version 1.0.0, Python 3.11 or newer, MIT licence, depends on Scapy). Its `[project.scripts]` entry makes `kite` run `main()` in `kite/cli.py`. `kite/__main__.py` makes `python -m kite` do the same. `pip install -e .` installs it in editable mode, so code changes apply without reinstalling. The built-in `config.toml` is listed as package data so it is installed with the code.
+
+**Why:** typing `kite --preset high` from any folder is simpler than `python main.py` from the repo folder, and the test scripts in `tests/` can import `kite` from anywhere.
+
 ## Testing
 
-### `try_alert.py`, `try_flood.py`, `try_distributed.py` and `try_flood_multi.py`
+The test scripts are in the `tests/` folder and need the package installed first (`pip install -e .`). Run them from the repo folder. They feed fake packets or fake clients straight into the code, so no real attack, network or API key is needed.
 
-**What:** Small manual test scripts that feed fake packets straight into the detectors, so Kite can be checked without a real attack. `try_alert.py` checks the scan alert, `try_flood.py` sends 120 unanswered SYNs from 3 senders (one alert) and then 120 answered SYNs (no alert), `try_flood_multi.py` runs four flood cases and `try_distributed.py` runs six distributed scan cases, including the ones that must stay quiet.
+| Command | What it checks |
+| --- | --- |
+| `python tests/try_alert.py` | The scan alert |
+| `python tests/try_flood.py` | SYN flood: 120 unanswered SYNs from 3 senders give one alert, 120 answered SYNs give none |
+| `python tests/try_flood_multi.py` | Four flood cases |
+| `python tests/try_distributed.py` | Six distributed scan cases, including the ones that must stay quiet |
+| `python tests/try_slow_scan.py` | Slow scan: probes every 15 s and every 300 s alert, normal and fast traffic do not |
+| `python tests/try_agent.py` | The agent with fake clients: a summary, a final summary, and turning itself off after 3 failures |
 
-**Why:** Testing on a real network can be slow and hard to repeat. Fake packets with set timestamps give the same result every time, so each threshold boundary can be checked exactly.
-
-### `try_slow_scan.py`
-
-**What:** Feeds `SlowScanDetector` simulated timestamps for four cases: a probe every 15 seconds (like Nmap `-T1`), a probe every 300 seconds (like `-T0`), normal traffic that keeps reconnecting to port 443 plus a few other services, and a fast scan of 1000 ports. The two slow scans each give one `SLOW_SCAN` and one `SLOW_SCAN_ENDED`. The other two give nothing.
-
-**Why:** A scan that lasts an hour cannot be tested in real time. Simulated timestamps make that hour take milliseconds and give the same result every time. The detector has not been checked against real Nmap, which would not install on the Windows test machine.
+Simulated timestamps make a scan that lasts an hour run in milliseconds. The slow scan detector has not been checked against real Nmap, which would not install on the Windows test machine. The connection to a real provider is checked with `kite --config my.toml --agent-test`, which was run live with Google Gemini.
 
 ## Legacy
 

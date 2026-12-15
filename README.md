@@ -30,12 +30,20 @@ python -m venv .venv
 pip install scapy
 ```
 
+Then install Kite itself, so the `kite` command works. Run this from the Kite folder, in the same activated venv:
+
+```powershell
+pip install -e .
+```
+
+The test scripts in `tests/` also need this step.
+
 ## Usage
 
 ```powershell
-python main.py                    # uses the preset in config.toml (medium)
-python main.py --preset high      # uses the high preset
-python main.py --config my.toml   # uses your own settings file
+kite                       # uses the built-in config (medium)
+kite --preset high         # uses the high preset
+kite --config my.toml      # uses your own settings file
 ```
 
 A `--preset` flag overrides the preset in the file. Press Ctrl+C to stop Kite.
@@ -43,14 +51,64 @@ A `--preset` flag overrides the preset in the file. Press Ctrl+C to stop Kite.
 To run one detector at a different level from the rest, add a flag for it. `--scan`, `--flood`, `--distributed` and `--slow` each take a preset name and change only that detector. The others follow `--preset` (or the file's default).
 
 ```powershell
-python main.py --preset medium --flood high --slow low
+kite --preset medium --flood high --slow low
 ```
 
 When Kite starts, it prints the preset it is using, for example `Preset : medium (flood: high, slow: low)`. It also prints the network adapter it is watching, using the adapter's readable name where Windows provides one.
 
+You can also start Kite with `python -m kite`, which takes the same flags.
+
+### Config file
+
+Kite uses its built-in `kite/config.toml` unless you pass `--config`. It does not pick up a `config.toml` from the current folder. This is on purpose: a file dropped into a folder could otherwise change Kite's settings without you knowing.
+
+To use your own settings, copy `kite/config.toml`, edit the copy and run `kite --config my.toml`. Your file replaces the built-in one, it is not merged with it, so it must contain every preset you use. Only use `--config` with files you trust.
+
+### AI agent (optional)
+
+The agent reads Kite's alerts and prints a short plain-text summary after `[AGENT]`: what happened, which addresses are involved, how serious it looks and what to check next. It is read-only. It never blocks anything, and Kite keeps detecting if the agent fails. It is off unless you start Kite with `--agent`.
+
+**Privacy:** the agent sends alert details (IP addresses and ports) to the provider you choose. With `ollama` they stay on your computer.
+
+**Setup**
+
+1. Copy `kite/config.toml` to your own file, for example `my.toml`, and add an `[agent]` block to your copy:
+
+```toml
+[agent]
+provider = "gemini"          # anthropic, openai, gemini (or google), groq, openrouter, ollama, custom
+model = "your-model-name"    # required, there is no default
+interval = 300               # optional: seconds between summaries
+max_calls_per_hour = 12      # optional: cap on API calls
+# base_url = "https://..."   # required for custom, optional for the others
+```
+
+2. Set your API key as an environment variable. Type this in the terminal but do not press Enter yet, copy your key, click back into the terminal and press Enter:
+
+```powershell
+$env:KITE_AGENT_KEY = (Get-Clipboard).Trim()
+```
+
+The key never appears on screen or in your command history. Copy something else afterwards so the key leaves your clipboard.
+
+3. Check the connection, then run Kite with the agent:
+
+```powershell
+kite --config my.toml --agent-test
+kite --config my.toml --agent
+```
+
+**Keys:** Kite reads `KITE_AGENT_KEY` first. If it is not set, Kite uses the provider's own variable: `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `GROQ_API_KEY` or `OPENROUTER_API_KEY`. `ollama` needs no key. Never put a key in a config file. The variable lasts until you close the terminal, so set it again in a new one. Setting it again replaces the old key. `KITE_AGENT_KEY` beats the provider variables, so if you switch providers, clear it first with `Remove-Item Env:KITE_AGENT_KEY`.
+
+**How it behaves:** alerts are grouped and sent every `interval` seconds, at most `max_calls_per_hour` times an hour. After 3 failed calls in a row the agent turns itself off. On Ctrl+C it sends one last summary.
+
+**Key safety:** Kite refuses a `base_url` that is not `https://` when a key is used (except on this computer), refuses redirects, and rejects a key that contains spaces or unusual characters. Where your key goes is decided by `base_url`, so only use config files you trust.
+
+The agent was tested live with Google Gemini. The other providers use the same request format but have not been tested.
+
 ## Example alert
 
-[alert screenshot]
+![Kite alert (simulated traffic)](docs/alert.png)
 
 ## Presets
 
@@ -62,7 +120,7 @@ A preset sets how easily Kite alerts. Low gives the fewest alerts and high gives
 | medium (default) | 15 ports | 100 | 20 s |
 | high | 8 ports | 50 | 30 s |
 
-Every value is in `config.toml`, and each key is explained in [docs/technical.md](docs/technical.md).
+Every value is in `kite/config.toml`, and each key is explained in [docs/technical.md](docs/technical.md).
 
 Slow scan alerts use a long window, so they have their own settings:
 
@@ -74,7 +132,7 @@ Slow scan alerts use a long window, so they have their own settings:
 
 The slow scan detector sends one `SLOW_SCAN` alert when a scan crosses the threshold. When that sender has been quiet for the time in the last column, it sends one `SLOW_SCAN_ENDED` summary with the total ports and how long the scan lasted.
 
-To make your own preset, copy one in `config.toml`, give it a new name (for example `[presets.mine.scan]`) and set its values. Each preset needs four blocks: `scan`, `flood` and `distributed` and `slow`. Then run `python main.py --preset mine`.
+To make your own preset, copy one in your own copy of `kite/config.toml`, give it a new name (for example `[presets.mine.scan]`) and set its values. Each preset needs four blocks: `scan`, `flood`, `distributed` and `slow`. Then run `kite --config my.toml --preset mine`.
 
 ## Where Kite can see
 
@@ -102,7 +160,7 @@ Scans are counted per sender and target pair, floods per target port and per tar
 
 ## How it works
 
-- `main.py`: reads the flags, loads the config, starts the sniffer.
+- `kite/cli.py`: reads the flags, loads the config, starts the sniffer.
 - `kite/engine.py`: sends every packet to each detector and passes alerts to the listeners.
 - `kite/detectors/port_scan.py`: counts distinct ports per sender and target.
 - `kite/detectors/distributed_scan.py`: counts distinct ports on a target across several senders.
@@ -110,9 +168,11 @@ Scans are counted per sender and target pair, floods per target port and per tar
 - `kite/detectors/syn_flood.py`: counts SYNs that never complete a handshake, per target port and per target.
 - `kite/models.py`: the `Alert` object every detector returns.
 - `kite/alerts.py`: prints coloured alerts to the console.
-- `kite/config.py` and `config.toml`: the presets.
-- Run `python try_flood.py` or `python try_distributed.py` to check the detectors without a real attack.
-- Run `python try_slow_scan.py` to check the slow scan detector with simulated slow, normal and fast traffic.
+- `kite/agent.py`: the optional AI agent. It receives alerts like a listener and sends summaries to the chosen provider.
+- `kite/__main__.py`: lets `python -m kite` start Kite.
+- `kite/config.py` and `kite/config.toml`: the presets.
+- Run `python tests/try_flood.py` or `python tests/try_distributed.py` to check the detectors without a real attack.
+- Run `python tests/try_slow_scan.py` to check the slow scan detector with simulated slow, normal and fast traffic.
 
 ## Yet to build
 
